@@ -21,14 +21,13 @@ def offdiagonal_sender_idx(n_node):
 
 
 def compute_edges(pos_sender, pos_receiver, filter_diagonal):
-    diffs = pos_receiver[..., None, :, :] - pos_sender[..., None, :]
     if filter_diagonal:
         assert pos_sender.shape[-2] == pos_receiver.shape[-2]
         n_node = pos_sender.shape[-2]
         receiver_idx = jnp.broadcast_to(jnp.arange(n_node)[None], (n_node - 1, n_node))
         sender_idx = offdiagonal_sender_idx(n_node)
-        diffs = diffs[..., sender_idx, receiver_idx, :]
-    return diffs
+        return pos_receiver[..., receiver_idx, :] - pos_sender[..., sender_idx, :]
+    return pos_receiver[..., None, :, :] - pos_sender[..., None, :]
 
 
 def GraphEdgeBuilder(
@@ -133,10 +132,9 @@ def MolecularGraphEdgeBuilder(n_nuc, n_up, n_down, edge_types, *, self_interacti
             builders['uu'](pc.r[:n_up], pc.r[:n_up]),
             builders['dd'](pc.r[n_up:], pc.r[n_up:]),
         ),
-        'anti': lambda pc: AntiGraphEdges(
-            builders['du'](pc.r[n_up:], pc.r[:n_up]),
-            builders['ud'](pc.r[:n_up], pc.r[n_up:]),
-        ),
+        'anti': lambda pc: (
+            lambda du: AntiGraphEdges(du, -du.swapaxes(-3, -2))
+        )(builders['du'](pc.r[n_up:], pc.r[:n_up])),
         'up': lambda pc: UpGraphEdges(builders['up'](pc.r[:n_up], pc.r)),
         'down': lambda pc: DownGraphEdges(builders['down'](pc.r[n_up:], pc.r)),
     }
