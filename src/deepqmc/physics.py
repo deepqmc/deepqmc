@@ -106,8 +106,11 @@ def laplacian(
         grad_f = jax.grad(f)
         df, grad_f_jvp = jax.linearize(grad_f, x)
         eye = jnp.eye(n_coord)
-        d2f = lambda i, val: val + grad_f_jvp(eye[i])[i]
-        d2f_sum = jax.lax.fori_loop(0, n_coord, d2f, 0.0)
+        if n_coord >= 10:
+            d2f_sum = jnp.trace(jax.vmap(grad_f_jvp)(eye))
+        else:
+            d2f = lambda i, val: val + grad_f_jvp(eye[i])[i]
+            d2f_sum = jax.lax.fori_loop(0, n_coord, d2f, 0.0)
         return d2f_sum, df
 
     return lap
