@@ -52,12 +52,13 @@ def pairwise_diffs(coords1: jax.Array, coords2: jax.Array) -> jax.Array:
 
 
 def pairwise_self_distance(coords: jax.Array, full: bool = False) -> jax.Array:
-    i, j = jnp.triu_indices(coords.shape[-2], k=1)
-    diffs = coords[..., :, None, :] - coords[..., None, :, :]
-    dists = norm(diffs[..., i, j, :], safe=True, axis=-1)
+    n = coords.shape[-2]
+    i, j = jnp.triu_indices(n, k=1)
+    diffs = coords[..., i, :] - coords[..., j, :]
+    dists = norm(diffs, safe=True, axis=-1)
     if full:
         dists = (
-            jnp.zeros(diffs.shape[:-1])
+            jnp.zeros((*coords.shape[:-2], n, n), dtype=dists.dtype)
             .at[..., i, j]
             .set(dists)
             .at[..., j, i]
