@@ -55,7 +55,7 @@ class ExponentialEnvelopes(hk.Module):
         self.softplus_zeta = softplus_zeta
 
     def _call_for_one_spin(self, zeta, pi, diffs):
-        d = diffs[..., self.center_idx, :-1]
+        d = diffs[..., self.center_idx, :]
         if self.isotropic:
             d = norm(d, safe=True)  # [n_el, n_env]
             if self.per_orbital_exponent:
@@ -92,7 +92,7 @@ class ExponentialEnvelopes(hk.Module):
         )
 
     def __call__(self, phys_conf, nuc_params):
-        diffs = pairwise_diffs(phys_conf.r, phys_conf.R)
+        diffs = phys_conf.r[..., :, None, :] - phys_conf.R[..., None, :, :]
         if self.spin_restricted:
             return self._call_for_one_spin(self.zetas[0], self.pi[0], diffs)
         else:
