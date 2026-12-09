@@ -59,17 +59,27 @@ class DistancePowerEdgeFeature(EdgeFeature):
     ):
         if any(p < 0 for p in powers):
             assert eps is not None
+        self._powers_list = [float(p) for p in powers]
+        self._all_pos = all(p > 0 for p in self._powers_list)
+        self._is_unit = (self._powers_list == [1.0])
         self.powers = jnp.asarray(powers)
         self.eps = eps or 0.0
         self.log_rescale = log_rescale
 
     def __call__(self, d: jax.Array) -> jax.Array:
         r = norm(d, safe=True)
-        powers = jnp.where(
-            self.powers > 0,
-            r[..., None] ** self.powers,
-            1 / (r[..., None] ** (-self.powers) + self.eps),
-        )
+        if self._is_unit:
+            if self.log_rescale:
+                return jnp.log1p(r)[..., None]
+            return r[..., None]
+        if self._all_pos:
+            powers = r[..., None] ** self.powers
+        else:
+            powers = jnp.where(
+                self.powers > 0,
+                r[..., None] ** self.powers,
+                1 / (r[..., None] ** (-self.powers) + self.eps),
+            )
         if self.log_rescale:
             powers *= (jnp.log1p(r) / r)[..., None]
         return powers
