@@ -132,11 +132,14 @@ def per_mol_stats(
     prefix: str,
     mean_only: bool = False,
 ) -> Union[jax.Array, Stats]:
-    mean = segment_nanmean(data, mol_idx, n_mols)
+    mask = ~jnp.isnan(data)
+    counts = jnp.bincount(jnp.where(mask, mol_idx, n_mols), length=n_mols)
+    safe_data = jnp.where(mask, data, 0)
+    mean = ops.segment_sum(safe_data, mol_idx, n_mols) / counts
     if mean_only:
         return mean
-    std = segment_nanstd(data, mol_idx, n_mols)
-    mask = ~jnp.isnan(data)
+    sq_diff = jnp.where(mask, (mean[mol_idx] - safe_data) ** 2, 0)
+    std = jnp.sqrt(ops.segment_sum(sq_diff, mol_idx, n_mols) / counts)
     minimum = ops.segment_min(jnp.where(mask, data, jnp.inf), mol_idx, n_mols)
     maximum = ops.segment_max(jnp.where(mask, data, -jnp.inf), mol_idx, n_mols)
     return {
