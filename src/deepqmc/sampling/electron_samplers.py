@@ -17,7 +17,7 @@ from ..types import (
     SamplerState,
     Stats,
 )
-from ..utils import multinomial_resampling, split_dict
+from ..utils import better_where, multinomial_resampling, split_dict
 
 __all__ = [
     'MetropolisSampler',
@@ -105,18 +105,16 @@ class MetropolisSampler:
         accepted = log_prob > jnp.log(jax.random.uniform(rng_acc, log_prob.shape))
         if self.max_age:
             accepted = accepted | (state['age'] >= self.max_age)
-        acceptance = accepted.astype(int).sum() / accepted.shape[0]
+        acceptance = jnp.mean(accepted)
         if self.target_acceptance:
-            prop['tau'] /= self.target_acceptance / jnp.max(
-                jnp.stack([acceptance, jnp.array(0.05)])
-            )
+            prop['tau'] /= self.target_acceptance / jnp.maximum(acceptance, 0.05)
         state = {**state, 'age': state['age'] + 1}
         (prop, other), (state, _) = (
             split_dict(d, lambda k: k in self.WALKER_STATE) for d in (prop, state)
         )
         state = {
             **jax.tree_util.tree_map(
-                lambda xp, x: jax.vmap(jnp.where)(accepted, xp, x), prop, state
+                lambda xp, x: better_where(accepted, xp, x), prop, state
             ),
             **other,
         }
