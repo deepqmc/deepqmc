@@ -29,11 +29,22 @@ class DifferenceEdgeFeature(EdgeFeature):
     def __init__(self, *, log_rescale=False):
         self.log_rescale = log_rescale
 
-    def __call__(self, d: jax.Array) -> jax.Array:
+    def _call_with_cache(
+        self,
+        d: jax.Array,
+        r: Optional[jax.Array] = None,
+        log1p_r: Optional[jax.Array] = None,
+    ) -> jax.Array:
         if self.log_rescale:
-            r = norm(d, safe=True)
-            d *= (jnp.log1p(r) / r)[..., None]
+            if r is None:
+                r = norm(d, safe=True)
+            if log1p_r is None:
+                log1p_r = jnp.log1p(r)
+            d = d * (log1p_r / r)[..., None]
         return d
+
+    def __call__(self, d: jax.Array) -> jax.Array:
+        return self._call_with_cache(d)
 
     def __len__(self) -> int:
         return 3
@@ -66,11 +77,17 @@ class DistancePowerEdgeFeature(EdgeFeature):
         self.eps = eps or 0.0
         self.log_rescale = log_rescale
 
-    def __call__(self, d: jax.Array) -> jax.Array:
-        r = norm(d, safe=True)
+    def _call_with_cache(
+        self,
+        d: jax.Array,
+        r: Optional[jax.Array] = None,
+        log1p_r: Optional[jax.Array] = None,
+    ) -> jax.Array:
+        if r is None:
+            r = norm(d, safe=True)
         if self._is_unit:
             if self.log_rescale:
-                return jnp.log1p(r)[..., None]
+                return (jnp.log1p(r) if log1p_r is None else log1p_r)[..., None]
             return r[..., None]
         if self._all_pos:
             powers = r[..., None] ** self.powers
@@ -81,8 +98,13 @@ class DistancePowerEdgeFeature(EdgeFeature):
                 1 / (r[..., None] ** (-self.powers) + self.eps),
             )
         if self.log_rescale:
-            powers *= (jnp.log1p(r) / r)[..., None]
+            if log1p_r is None:
+                log1p_r = jnp.log1p(r)
+            powers = powers * (log1p_r / r)[..., None]
         return powers
+
+    def __call__(self, d: jax.Array) -> jax.Array:
+        return self._call_with_cache(d)
 
     def __len__(self) -> int:
         return len(self.powers)
@@ -106,10 +128,18 @@ class GaussianEdgeFeature(EdgeFeature):
         self.mus = radius * qs**2
         self.sigmas = (1 + radius * qs) / 7
 
+    def _call_with_cache(
+        self,
+        d: jax.Array,
+        r: Optional[jax.Array] = None,
+        log1p_r: Optional[jax.Array] = None,
+    ) -> jax.Array:
+        if r is None:
+            r = norm(d, safe=True)
+        return jnp.exp(-((r[..., None] - self.mus) ** 2) / self.sigmas**2)
+
     def __call__(self, d: jax.Array) -> jax.Array:
-        r = norm(d, safe=True)
-        gaussians = jnp.exp(-((r[..., None] - self.mus) ** 2) / self.sigmas**2)
-        return gaussians
+        return self._call_with_cache(d)
 
     def __len__(self) -> int:
         return len(self.mus)
@@ -125,9 +155,35 @@ class CombinedEdgeFeature(EdgeFeature):
 
     def __init__(self, *, features: list[EdgeFeature]):
         self.features = features
+        self._n_norm_users = sum(
+            1
+            for f in features
+            if isinstance(f, (DistancePowerEdgeFeature, GaussianEdgeFeature))
+            or (isinstance(f, DifferenceEdgeFeature) and f.log_rescale)
+        )
+        self._n_log1p_users = sum(
+            1
+            for f in features
+            if isinstance(f, (DifferenceEdgeFeature, DistancePowerEdgeFeature))
+            and f.log_rescale
+        )
 
     def __call__(self, d: jax.Array) -> jax.Array:
-        return jnp.concatenate([f(d) for f in self.features], axis=-1)
+        r = norm(d, safe=True) if self._n_norm_users >= 2 else None
+        log1p_r = (
+            jnp.log1p(r)
+            if r is not None and self._n_log1p_users >= 2
+            else None
+        )
+        return jnp.concatenate(
+            [
+                f._call_with_cache(d, r=r, log1p_r=log1p_r)
+                if hasattr(f, '_call_with_cache')
+                else f(d)
+                for f in self.features
+            ],
+            axis=-1,
+        )
 
     def __len__(self) -> int:
         return sum(map(len, self.features))
