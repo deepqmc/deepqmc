@@ -11,7 +11,7 @@ class DeepQMCCusp:
     """
 
     def __call__(self, scale, alpha, dist):
-        return -(scale / (alpha * (1 + alpha * dist))).sum()
+        return -(scale / (1 + alpha * dist)).sum() / alpha
 
 
 class PsiformerCusp:
@@ -23,7 +23,7 @@ class PsiformerCusp:
     """
 
     def __call__(self, scale, alpha, dist):
-        return -((scale * alpha**2) / (alpha + dist)).sum()
+        return -(scale / (alpha + dist)).sum() * alpha**2
 
 
 class CuspAsymptotic(hk.Module):
