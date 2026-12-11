@@ -30,9 +30,9 @@ def multinomial_resampling(rng, weights, n_samples=None):
     n = len(weights)
     n_samples = n_samples or n
     weights_normalized = weights / jnp.sum(weights)
-    i, j = jnp.triu_indices(n)
-    weights_cum = jnp.zeros((n, n)).at[i, j].set(weights_normalized[j]).sum(axis=-1)
-    return n - 1 - (uniform(rng, (n_samples,))[:, None] > weights_cum).sum(axis=-1)
+    cdf = jnp.cumsum(weights_normalized)
+    u = uniform(rng, (n_samples,))
+    return jnp.clip(jnp.searchsorted(cdf, 1.0 - u, side='left'), 0, n - 1)
 
 
 def factorial2(n):
