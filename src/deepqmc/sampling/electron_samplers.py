@@ -75,10 +75,11 @@ class MetropolisSampler:
         return self._update(state, params, R)
 
     def init(self, rng: KeyArray, params: Params, n: int, R: jax.Array) -> SamplerState:
+        r = self.hamil.init_sample(rng, R, n).r
         state = {
-            'r': self.hamil.init_sample(rng, R, n).r,
+            'r': r,
             'age': jnp.zeros(n, jnp.int32),
-            'tau': jnp.array(self.initial_tau),
+            'tau': jnp.array(self.initial_tau, dtype=r.dtype),
         }
 
         return self._update(state, params, R)
