@@ -163,11 +163,13 @@ def coulomb_force(
     remove_self_int: bool = False,
 ) -> jax.Array:
     dists = r1[:, None] - r2[None]
-    force = (
-        (c1[:, None] * c2[None])[..., None]
-        * dists
-        / jnp.linalg.norm(dists, axis=-1, keepdims=True) ** 3
-    )
+    r2_sq = (dists * dists).sum(axis=-1, keepdims=True)
     if remove_self_int:
-        force = force.at[jnp.arange(len(r1)), jnp.arange(len(r2))].set(0)
+        idx = jnp.arange(len(r1))
+        inv_r = jax.lax.rsqrt(r2_sq.at[idx, idx].set(1.0))
+        inv_r3 = (inv_r * inv_r * inv_r).at[idx, idx].set(0.0)
+    else:
+        inv_r = jax.lax.rsqrt(r2_sq)
+        inv_r3 = inv_r * inv_r * inv_r
+    force = (c1[:, None] * c2[None])[..., None] * dists * inv_r3
     return force.sum(-2)
