@@ -68,15 +68,20 @@ def pairwise_self_distance(coords: jax.Array, full: bool = False) -> jax.Array:
 
 
 def nuclear_energy(phys_conf: PhysicalConfiguration, ns_valence: jax.Array) -> Energy:
-    coulombs = triu_flat(ns_valence[:, None] * ns_valence) / pairwise_self_distance(
-        phys_conf.R
-    )
-    return coulombs.sum()
+    n = phys_conf.R.shape[-2]
+    i, j = jnp.triu_indices(n, k=1)
+    diffs = phys_conf.R[..., i, :] - phys_conf.R[..., j, :]
+    eps = jnp.finfo(diffs.dtype).eps
+    inv_dists = jax.lax.rsqrt(eps + (diffs * diffs).sum(axis=-1))
+    return ((ns_valence[i] * ns_valence[j]) * inv_dists).sum()
 
 
 def electronic_potential(phys_conf: PhysicalConfiguration) -> Energy:
-    dists = pairwise_self_distance(phys_conf.r)
-    return (1 / dists).sum(axis=-1)
+    n = phys_conf.r.shape[-2]
+    i, j = jnp.triu_indices(n, k=1)
+    diffs = phys_conf.r[..., i, :] - phys_conf.r[..., j, :]
+    eps = jnp.finfo(diffs.dtype).eps
+    return jax.lax.rsqrt(eps + (diffs * diffs).sum(axis=-1)).sum(axis=-1)
 
 
 class NuclearCoulombPotential(Potential):
@@ -87,8 +92,10 @@ class NuclearCoulombPotential(Potential):
         self.ns_valence = charges
 
     def local_potential(self, phys_conf: PhysicalConfiguration) -> Energy:
-        dists = pairwise_distance(phys_conf.r, phys_conf.R)
-        return -(self.charges / dists).sum(axis=(-1, -2))
+        diffs = phys_conf.r[..., :, None, :] - phys_conf.R[..., None, :, :]
+        return -(self.charges * jax.lax.rsqrt((diffs * diffs).sum(axis=-1))).sum(
+            axis=(-1, -2)
+        )
 
     def nonloc_potential(
         self,
