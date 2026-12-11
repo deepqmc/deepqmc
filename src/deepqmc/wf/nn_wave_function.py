@@ -6,7 +6,7 @@ import jax.numpy as jnp
 
 from ..physics import pairwise_diffs, pairwise_self_distance
 from ..types import Psi
-from ..utils import flatten, triu_flat
+from ..utils import norm
 
 __all__ = ['NeuralNetworkWaveFunction']
 
@@ -166,12 +166,14 @@ class NeuralNetworkWaveFunction(hk.Module):
         log_psi = jnp.log(jnp.abs(psi)) + xs_shift
         sign_psi = jax.lax.stop_gradient(jnp.sign(psi))
         if self.cusp_electrons:
-            dists_elec = pairwise_self_distance(phys_conf.r, full=True)
+            r_up, r_dn = phys_conf.r[: self.n_up], phys_conf.r[self.n_up :]
             same_dists = jnp.concatenate(
-                [triu_flat(dists_elec[idxs, idxs]) for idxs in self.spin_slices],
+                [pairwise_self_distance(r_up), pairwise_self_distance(r_dn)],
                 axis=-1,
             )
-            anti_dists = flatten(dists_elec[: self.n_up, self.n_up :])
+            anti_dists = norm(
+                r_up[:, None, :] - r_dn[None, :, :], safe=True
+            ).reshape(-1)
             log_psi += self.cusp_electrons(same_dists, anti_dists)
         if self.cusp_nuclei:
             log_psi += self.cusp_nuclei(dists_nuc)
